@@ -61,11 +61,14 @@ class ShortUrlControllerTest {
     @Test
     void updateChangesUrl() throws Exception {
         String code = createCode("https://example.com/old");
+        mvc.perform(get("/shorten/" + code)).andExpect(status().isOk());
         mvc.perform(put("/shorten/" + code)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"https://example.com/new\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.url").value("https://example.com/new"));
+        mvc.perform(get("/shorten/" + code + "/stats")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessCount").value(1));
     }
 
     @Test
