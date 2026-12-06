@@ -7,12 +7,14 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * Persistent entity representing a shortened URL mapping and its access count.
  */
 @Entity
 @Table(name = "short_urls")
+@DynamicUpdate // URL updates flush only changed columns, so they cannot overwrite a concurrent access_count increment with a stale value.
 public class ShortUrl {
 
     @Id
