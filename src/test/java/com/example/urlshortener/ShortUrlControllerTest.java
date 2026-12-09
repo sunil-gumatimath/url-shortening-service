@@ -16,6 +16,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -41,6 +43,21 @@ class ShortUrlControllerTest {
     }
 
     @Test
+    void defaultDatasourceDoesNotEnableH2MixedMode() throws Exception {
+        String properties = Files.readString(Path.of("src/main/resources/application.properties"));
+
+        org.assertj.core.api.Assertions.assertThat(properties).doesNotContain("AUTO_SERVER");
+        org.assertj.core.api.Assertions.assertThat(properties).contains("spring.datasource.password=${H2_PASSWORD:}");
+    }
+
+    @Test
+    void createStartsWithZeroAccessCount() throws Exception {
+        String code = createCode("https://example.com/initial");
+        mvc.perform(get("/shorten/" + code + "/stats")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessCount").value(0));
+    }
+
+    @Test
     void createRejectsInvalidUrl() throws Exception {
         mvc.perform(post("/shorten")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -51,9 +68,12 @@ class ShortUrlControllerTest {
     @Test
     void getIncrementsAccessCountVisibleInStats() throws Exception {
         String code = createCode("https://example.com/a/long/path");
-        mvc.perform(get("/shorten/" + code)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.shortCode").value(code));
-        mvc.perform(get("/shorten/" + code)).andExpect(status().isOk());
+        mvc.perform(get("/shorten/" + code)).andExpect(status().isFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Location", "https://example.com/a/long/path"));
+        mvc.perform(get("/shorten/" + code)).andExpect(status().isFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Location", "https://example.com/a/long/path"));
         mvc.perform(get("/shorten/" + code + "/stats")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessCount").value(2));
     }
@@ -61,7 +81,7 @@ class ShortUrlControllerTest {
     @Test
     void updateChangesUrl() throws Exception {
         String code = createCode("https://example.com/old");
-        mvc.perform(get("/shorten/" + code)).andExpect(status().isOk());
+        mvc.perform(get("/shorten/" + code)).andExpect(status().isFound());
         mvc.perform(put("/shorten/" + code)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"url\":\"https://example.com/new\"}"))
@@ -76,6 +96,22 @@ class ShortUrlControllerTest {
         String code = createCode("https://example.com/gone");
         mvc.perform(delete("/shorten/" + code)).andExpect(status().isNoContent());
         mvc.perform(get("/shorten/" + code)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void malformedJsonReturns400() throws Exception {
+        mvc.perform(post("/shorten")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unknownCodeUpdateReturns404() throws Exception {
+        mvc.perform(put("/shorten/nope99")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://example.com/new\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
