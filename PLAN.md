@@ -1,5 +1,7 @@
 # URL Shortening Service — Rough Plan
 
+> **Status:** Implemented. See [README.md](README.md) for current usage, Docker deployment, Web UI, and API details (note: `GET /shorten/{code}` was updated to return a `302` redirect instead of `200` JSON, and a static Web UI + CI workflow were added).
+
 Based on the [roadmap.sh project brief](https://roadmap.sh/projects/url-shortening-service).
 
 ## Goal
