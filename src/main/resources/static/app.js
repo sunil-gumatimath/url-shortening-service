@@ -38,8 +38,10 @@ const els = {
 };
 
 let activeCode = null;
+let lastLoadedUrl = '';
 let lastCreatedCode = null;
 let pendingDeleteConfirm = false;
+let latestLookupId = 0;
 let toastTimer = null;
 
 function shortUrlFor(code) {
@@ -115,7 +117,19 @@ function loadRecent() {
 }
 
 function saveRecent(items) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_RECENT)));
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_RECENT)));
+    } catch {
+        // Ignore storage write failures (e.g. disabled storage or quota exceeded)
+    }
+}
+
+function clearRecentStorage() {
+    try {
+        localStorage.removeItem(STORAGE_KEY);
+    } catch {
+        // Ignore storage errors
+    }
 }
 
 function addRecentItem(record) {
@@ -155,8 +169,9 @@ function renderRecent() {
             isActive ? 'bg-zinc-100/90' : 'hover:bg-zinc-50'
         }`;
 
-        const info = document.createElement('div');
-        info.className = 'min-w-0 flex-1 cursor-pointer';
+        const info = document.createElement('button');
+        info.type = 'button';
+        info.className = 'min-w-0 flex-1 cursor-pointer rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900';
         info.addEventListener('click', () => {
             els.codeInput.value = item.shortCode;
             lookupCode(item.shortCode);
@@ -210,8 +225,13 @@ function resetDeleteState() {
 }
 
 function renderDetails(data) {
+    const isSameLink = data.shortCode === activeCode;
+    const hasUnsavedEdit = isSameLink && els.updateUrlInput.value !== lastLoadedUrl;
+
     activeCode = data.shortCode;
+    lastLoadedUrl = data.url;
     resetDeleteState();
+    els.deleteBtn.disabled = false;
 
     const fullShortUrl = shortUrlFor(data.shortCode);
     els.detailShortLink.href = fullShortUrl;
@@ -219,7 +239,9 @@ function renderDetails(data) {
     els.detailAccessCount.textContent = String(data.accessCount);
     els.detailCreatedAt.textContent = formatDate(data.createdAt);
     els.detailUpdatedAt.textContent = formatDate(data.updatedAt);
-    els.updateUrlInput.value = data.url;
+    if (!hasUnsavedEdit) {
+        els.updateUrlInput.value = data.url;
+    }
 
     els.manageEmpty.classList.add('hidden');
     els.managePanel.classList.remove('hidden');
@@ -230,25 +252,33 @@ async function lookupCode(code) {
     const trimmed = code.trim();
     if (!trimmed) return;
 
+    const requestId = ++latestLookupId;
     hideError(els.manageError, els.manageErrorText);
     els.lookupBtn.disabled = true;
 
     try {
         const res = await fetch(`/shorten/${encodeURIComponent(trimmed)}/stats`);
+        if (requestId !== latestLookupId) return;
+
         if (!res.ok) {
             els.managePanel.classList.add('hidden');
             els.manageEmpty.classList.remove('hidden');
             activeCode = null;
+            lastLoadedUrl = '';
             renderRecent();
             showError(els.manageError, els.manageErrorText, await extractErrorMessage(res));
             return;
         }
         const data = await res.json();
+        if (requestId !== latestLookupId) return;
         renderDetails(data);
     } catch {
+        if (requestId !== latestLookupId) return;
         showError(els.manageError, els.manageErrorText, 'Network error while looking up short code.');
     } finally {
-        els.lookupBtn.disabled = false;
+        if (requestId === latestLookupId) {
+            els.lookupBtn.disabled = false;
+        }
     }
 }
 
@@ -339,6 +369,8 @@ els.updateForm.addEventListener('submit', async (e) => {
         }
 
         const updated = await res.json();
+        lastLoadedUrl = updated.url;
+        els.updateUrlInput.value = updated.url;
         els.detailUpdatedAt.textContent = formatDate(updated.updatedAt);
         addRecentItem(updated);
         showToast('Destination URL updated');
@@ -358,38 +390,47 @@ els.deleteBtn.addEventListener('click', async () => {
         return;
     }
 
+    const codeToDelete = activeCode;
     hideError(els.manageError, els.manageErrorText);
     els.deleteBtn.disabled = true;
 
     try {
-        const res = await fetch(`/shorten/${encodeURIComponent(activeCode)}`, {
+        const res = await fetch(`/shorten/${encodeURIComponent(codeToDelete)}`, {
             method: 'DELETE',
         });
 
         if (!res.ok) {
-            showError(els.manageError, els.manageErrorText, await extractErrorMessage(res));
-            resetDeleteState();
+            if (activeCode === codeToDelete) {
+                showError(els.manageError, els.manageErrorText, await extractErrorMessage(res));
+                resetDeleteState();
+            }
             return;
         }
 
-        const deletedCode = activeCode;
-        removeRecentItem(deletedCode);
-        activeCode = null;
-        els.codeInput.value = '';
-        els.managePanel.classList.add('hidden');
-        els.manageEmpty.classList.remove('hidden');
-        resetDeleteState();
-        showToast(`Deleted /${deletedCode}`);
+        removeRecentItem(codeToDelete);
+        if (activeCode === codeToDelete) {
+            activeCode = null;
+            lastLoadedUrl = '';
+            els.codeInput.value = '';
+            els.managePanel.classList.add('hidden');
+            els.manageEmpty.classList.remove('hidden');
+            resetDeleteState();
+        }
+        showToast(`Deleted /${codeToDelete}`);
     } catch {
-        showError(els.manageError, els.manageErrorText, 'Network error while deleting link.');
-        resetDeleteState();
+        if (activeCode === codeToDelete) {
+            showError(els.manageError, els.manageErrorText, 'Network error while deleting link.');
+            resetDeleteState();
+        }
     } finally {
-        els.deleteBtn.disabled = false;
+        if (activeCode === codeToDelete) {
+            els.deleteBtn.disabled = false;
+        }
     }
 });
 
 els.clearHistoryBtn.addEventListener('click', () => {
-    localStorage.removeItem(STORAGE_KEY);
+    clearRecentStorage();
     renderRecent();
     showToast('Recent history cleared');
 });
