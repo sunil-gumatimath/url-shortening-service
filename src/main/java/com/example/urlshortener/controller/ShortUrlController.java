@@ -5,6 +5,7 @@ import com.example.urlshortener.dto.ShortUrlStatsResponse;
 import com.example.urlshortener.dto.ShortenRequest;
 import com.example.urlshortener.service.ShortUrlService;
 import jakarta.validation.Valid;
+import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,8 +36,11 @@ public class ShortUrlController {
     }
 
     @GetMapping("/{code}")
-    public ShortUrlResponse retrieve(@PathVariable String code) {
-        return service.getAndIncrementAccess(code);
+    public ResponseEntity<Void> retrieve(@PathVariable String code) {
+        ShortUrlResponse link = service.getAndIncrementAccess(code);
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(link.url()))
+                .build();
     }
 
     @PutMapping("/{code}")
