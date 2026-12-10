@@ -145,5 +145,14 @@ await check('delete of previous link does not disturb current link', async () =>
   assert.equal(els('manage-panel').classList.contains('hidden'), false);
 });
 
+// CE (documented counterexample, unfixed): loadRecent() returns any parsed JSON;
+// a non-array value (e.g. tampered storage "123") crashes renderRecent() at page load.
+await check('CE tampered non-array localStorage crashes renderRecent', async () => {
+  assert.throws(() => loadApp({
+    storage: { getItem: () => '123' },
+    fetchHandler: async () => statsRes(statsFor('Z', 'https://z.example/')),
+  }));
+});
+
 console.log(failures ? `\n${failures} FAILING` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
