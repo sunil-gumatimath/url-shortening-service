@@ -1,7 +1,6 @@
 package com.example.urlshortener.controller;
 
 import com.example.urlshortener.dto.ShortUrlResponse;
-import com.example.urlshortener.dto.ShortUrlStatsResponse;
 import com.example.urlshortener.dto.ShortenRequest;
 import com.example.urlshortener.service.ShortUrlService;
 import jakarta.validation.Valid;
@@ -55,7 +54,7 @@ public class ShortUrlController {
     }
 
     @GetMapping("/{code}/stats")
-    public ShortUrlStatsResponse stats(@PathVariable String code) {
+    public ShortUrlResponse stats(@PathVariable String code) {
         return service.getStats(code);
     }
 }

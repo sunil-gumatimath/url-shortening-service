@@ -2,7 +2,6 @@ package com.example.urlshortener.service;
 
 import com.example.urlshortener.config.ShortenerProperties;
 import com.example.urlshortener.dto.ShortUrlResponse;
-import com.example.urlshortener.dto.ShortUrlStatsResponse;
 import com.example.urlshortener.exception.ShortUrlNotFoundException;
 import com.example.urlshortener.model.ShortUrl;
 import com.example.urlshortener.repository.ShortUrlRepository;
@@ -37,8 +36,8 @@ public class ShortUrlService {
 
     public ShortUrlResponse create(String url) {
         String normalizedUrl = url.trim();
-        int maxRetries = properties.getMaxCollisionRetries();
-        int codeLength = properties.getCodeLength();
+        int maxRetries = properties.maxCollisionRetries();
+        int codeLength = properties.codeLength();
 
         for (int attempt = 0; attempt < maxRetries; attempt++) {
             String candidateCode = codeGenerator.generate(codeLength);
@@ -87,9 +86,9 @@ public class ShortUrlService {
     }
 
     @Transactional(readOnly = true)
-    public ShortUrlStatsResponse getStats(String shortCode) {
+    public ShortUrlResponse getStats(String shortCode) {
         ShortUrl entity = repository.findByShortCode(shortCode)
                 .orElseThrow(() -> new ShortUrlNotFoundException(shortCode));
-        return ShortUrlStatsResponse.from(entity);
+        return ShortUrlResponse.fromWithAccessCount(entity);
     }
 }
