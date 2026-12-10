@@ -73,6 +73,7 @@ public class ShortUrl {
 
     public void updateUrl(String newUrl, Instant now) {
         this.url = newUrl;
-        this.updatedAt = now;
+        // Clamp backwards clock values so updatedAt never precedes the previous timestamp.
+        this.updatedAt = now.isBefore(this.updatedAt) ? this.updatedAt : now;
     }
 }

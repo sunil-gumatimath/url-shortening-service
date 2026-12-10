@@ -1,8 +1,9 @@
 package com.example.urlshortener.config;
 
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -10,28 +11,8 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "app.shortener")
-public class ShortenerProperties {
-
-    @Min(4)
-    @Max(32)
-    private int codeLength = 6;
-
-    @Min(1)
-    private int maxCollisionRetries = 10;
-
-    public int getCodeLength() {
-        return codeLength;
-    }
-
-    public void setCodeLength(int codeLength) {
-        this.codeLength = codeLength;
-    }
-
-    public int getMaxCollisionRetries() {
-        return maxCollisionRetries;
-    }
-
-    public void setMaxCollisionRetries(int maxCollisionRetries) {
-        this.maxCollisionRetries = maxCollisionRetries;
-    }
+public record ShortenerProperties(
+        @Min(4) @Max(32) @DefaultValue("6") int codeLength,
+        @Min(1) @DefaultValue("10") int maxCollisionRetries
+) {
 }
