@@ -60,14 +60,13 @@ public class ShortUrlService {
     }
 
     @Transactional
-    public ShortUrlResponse getAndIncrementAccess(String shortCode) {
+    public String getAndIncrementAccess(String shortCode) {
         int updatedRows = repository.incrementAccessCount(shortCode);
         if (updatedRows == 0) {
             throw new ShortUrlNotFoundException(shortCode);
         }
-        ShortUrl entity = repository.findByShortCode(shortCode)
+        return repository.findUrlByShortCode(shortCode)
                 .orElseThrow(() -> new ShortUrlNotFoundException(shortCode));
-        return ShortUrlResponse.from(entity);
     }
 
     @Transactional

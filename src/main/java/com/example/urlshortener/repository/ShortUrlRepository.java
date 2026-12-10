@@ -14,9 +14,12 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
 
     Optional<ShortUrl> findByShortCode(String shortCode);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying
     @Query("UPDATE ShortUrl s SET s.accessCount = s.accessCount + 1 WHERE s.shortCode = :shortCode")
     int incrementAccessCount(@Param("shortCode") String shortCode);
+
+    @Query("SELECT s.url FROM ShortUrl s WHERE s.shortCode = :shortCode")
+    Optional<String> findUrlByShortCode(@Param("shortCode") String shortCode);
 
     long deleteByShortCode(String shortCode);
 }

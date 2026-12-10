@@ -37,9 +37,9 @@ public class ShortUrlController {
 
     @GetMapping("/{code}")
     public ResponseEntity<Void> retrieve(@PathVariable String code) {
-        ShortUrlResponse link = service.getAndIncrementAccess(code);
+        String url = service.getAndIncrementAccess(code);
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(link.url()))
+                .location(URI.create(url))
                 .build();
     }
 
