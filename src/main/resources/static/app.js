@@ -110,7 +110,9 @@ async function copyToClipboard(text, buttonEl) {
 function loadRecent() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? JSON.parse(raw) : [];
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((item) => item && typeof item.shortCode === 'string' && typeof item.url === 'string');
     } catch {
         return [];
     }

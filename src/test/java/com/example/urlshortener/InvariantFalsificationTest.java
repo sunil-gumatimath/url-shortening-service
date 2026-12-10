@@ -10,12 +10,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.urlshortener.config.ShortenerProperties;
+import com.example.urlshortener.exception.GlobalExceptionHandler;
+import com.example.urlshortener.exception.ShortCodeGenerationException;
+import com.example.urlshortener.exception.ShortUrlNotFoundException;
 import com.example.urlshortener.model.ShortUrl;
 import com.example.urlshortener.repository.ShortUrlRepository;
 import com.example.urlshortener.service.ShortCodeGenerator;
 import com.example.urlshortener.service.ShortUrlService;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.URI;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -42,9 +44,9 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Prompt 4 falsification suite. PROVEN tests assert invariants that hold;
- * CE tests assert CURRENT counterexample behaviour (they fail when the bug is fixed,
- * signalling that docs/delusional-prompts-report.md must be updated).
+ * Prompt 4 falsification suite. Hold-properties assert invariants that hold;
+ * former CE tests now assert the FIXED behaviour (see docs/delusional-prompts-report.md
+ * fix log). CE-4 (case-variant codes) remains by design.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -140,42 +142,46 @@ class InvariantFalsificationTest {
         mvc.perform(delete("/shorten/" + code)).andExpect(status().isNotFound());
     }
 
-    // ---------- counterexamples (current behaviour documented) ----------
+    // ---------- former counterexamples, now fixed (assert correct behaviour) ----------
 
     @Test
-    void ce_invalidPortAccepted() throws Exception {
-        // CE-1: URI parses port 99999; validator only checks scheme/host, so an unroutable URL is stored.
+    void invalidPortsRejectedValidEdgePortAccepted() throws Exception {
+        // CE-1 fixed: port must be in 1..65535 when present.
+        for (String bad : List.of("http://example.com:99999/x", "http://example.com:65536/x", "http://example.com:0/x")) {
+            mvc.perform(post("/shorten").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"url\":\"" + bad + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
         mvc.perform(post("/shorten").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"url\":\"http://example.com:99999/x\"}"))
+                        .content("{\"url\":\"http://example.com:65535/x\"}"))
                 .andExpect(status().isCreated());
     }
 
     @Test
-    void ce_serviceBypassesValidationAndPoisonsRedirect() {
-        // CE-2: validation lives only at the HTTP boundary. Direct service callers store anything.
-        // (a) "not-a-url" parses as a RELATIVE URI: redirect Location would not be absolute.
-        var created = service.create("not-a-url");
-        assertThat(repository.findByShortCode(created.shortCode())).isPresent();
-        String relative = service.getAndIncrementAccess(created.shortCode());
-        assertThat(URI.create(relative).isAbsolute()).isFalse();
-        assertThat(service.getStats(created.shortCode()).accessCount()).isEqualTo(1);
-
-        // (b) "not a url" (space): increment commits, then controller's URI.create throws -> 500 after counting.
-        var poisoned = service.create("not a url");
-        String spaced = service.getAndIncrementAccess(poisoned.shortCode());
-        assertThatThrownBy(() -> URI.create(spaced)).isInstanceOf(IllegalArgumentException.class);
-        assertThat(service.getStats(poisoned.shortCode()).accessCount()).isEqualTo(1);
+    void serviceRejectsInvalidUrls() {
+        // CE-2 fixed: validation also lives at the service boundary, so poisoned rows cannot be stored.
+        assertThatThrownBy(() -> service.create("not-a-url"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.create("not a url"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.create("http://example.com:99999/x"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void ce_nullUrlNpeAtServiceLayer() {
-        // CE-3: no null guard in service; HTTP layer is shielded by @NotBlank.
-        assertThatThrownBy(() -> service.create(null)).isInstanceOf(NullPointerException.class);
+    void serviceRejectsNullUrlWithIllegalArgumentNotNpe() {
+        // CE-3 fixed.
+        assertThatThrownBy(() -> service.create(null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("url is required");
+        var created = service.create("https://example.com/still-valid");
+        assertThatThrownBy(() -> service.update(created.shortCode(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.getStats(created.shortCode()).url()).isEqualTo("https://example.com/still-valid");
     }
 
     @Test
     void ce_caseVariantCodesCoexist() {
-        // CE-4: uniqueness is case-sensitive (DB collation + alphabet contains both cases).
+        // CE-4 (by design, unchanged): uniqueness is exact-match, case-sensitive.
         Instant now = Instant.now();
         repository.saveAndFlush(new ShortUrl("https://example.com/upper", "AbC9zz", now));
         repository.saveAndFlush(new ShortUrl("https://example.com/lower", "aBc9zz", now));
@@ -184,26 +190,29 @@ class InvariantFalsificationTest {
     }
 
     @Test
-    void ce_updatedAtCanPrecedeCreatedAt() {
-        // CE-5: nothing enforces updatedAt >= createdAt; service passes wall-clock Instant.now().
+    void updatedAtNeverMovesBackwards() {
+        // CE-5 fixed: updateUrl clamps a backwards instant to the current updatedAt.
         Instant created = Instant.parse("2026-01-01T00:00:00Z");
         ShortUrl entity = new ShortUrl("https://example.com/a", "codeE5", created);
         entity.updateUrl("https://example.com/b", created.minusSeconds(3600));
-        assertThat(entity.getUpdatedAt()).isBefore(entity.getCreatedAt());
+        assertThat(entity.getUpdatedAt()).isEqualTo(created);
+        Instant later = created.plusSeconds(600);
+        entity.updateUrl("https://example.com/c", later);
+        entity.updateUrl("https://example.com/d", created.plusSeconds(1));
+        assertThat(entity.getUpdatedAt()).isEqualTo(later);
+        assertThat(entity.getUrl()).isEqualTo("https://example.com/d");
     }
 
     @Test
-    void ce_routingAndMethodErrorsBreakErrorShape() throws Exception {
-        // CE-6: only service/validation errors use ErrorResponse shape (message+fieldErrors).
-        // Routing 404 / 405 fall through to Spring's default handling: under MockMvc the body is
-        // empty (no container error dispatch); live Tomcat returns Boot's {timestamp,status,error,path}.
+    void routingAndMethodErrorsUseErrorResponseShape() throws Exception {
+        // CE-6 fixed: routing 404 / 405 return the same ErrorResponse shape as API errors.
         String routingBody = mvc.perform(get("/no-such-route"))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
-        assertThat(routingBody).doesNotContain("\"message\"").doesNotContain("\"fieldErrors\"");
+        assertThat(routingBody).contains("\"message\"").contains("\"timestamp\"").doesNotContain("\"path\"");
 
         String methodBody = mvc.perform(patch("/shorten/abc123").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed()).andReturn().getResponse().getContentAsString();
-        assertThat(methodBody).doesNotContain("\"fieldErrors\"");
+        assertThat(methodBody).contains("\"message\"").doesNotContain("\"path\"");
 
         String apiBody = mvc.perform(get("/shorten/nope99/stats"))
                 .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
@@ -211,9 +220,8 @@ class InvariantFalsificationTest {
     }
 
     @Test
-    void ce_collisionExhaustionThrowsIllegalState() {
-        // CE-7: exhausting retries throws IllegalStateException; GlobalExceptionHandler has no
-        // handler for it, so HTTP callers get Spring's default 500 shape, not ErrorResponse.
+    void collisionExhaustionThrowsShortCodeGenerationExceptionMappedTo503() {
+        // CE-7 fixed: dedicated exception, GlobalExceptionHandler maps it to a shaped 503.
         PlatformTransactionManager tm = new PlatformTransactionManager() {
             @Override public org.springframework.transaction.TransactionStatus getTransaction(TransactionDefinition d) {
                 return new SimpleTransactionStatus();
@@ -230,8 +238,41 @@ class InvariantFalsificationTest {
         };
         ShortUrlService svc = new ShortUrlService(failingRepo, fixed, new ShortenerProperties(6, 2), new TransactionTemplate(tm));
         assertThatThrownBy(() -> svc.create("https://example.com/x"))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(ShortCodeGenerationException.class)
                 .hasMessageContaining("2 attempts");
         Mockito.verify(failingRepo, Mockito.times(2)).saveAndFlush(Mockito.any());
+
+        var response = new GlobalExceptionHandler().onShortCodeGenerationFailure(
+                new ShortCodeGenerationException("Unable to generate a unique short code after 2 attempts"));
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(503);
+        assertThat(response.getBody().message()).contains("2 attempts");
+    }
+
+    @Test
+    void updateReturns404WhenRowVanishesDuringUpdate() {
+        // CE-9 fixed: update is a single conditional UPDATE; 0 affected rows (concurrent DELETE
+        // won the race) must surface as 404, never a phantom 200. Mocked row-count is the
+        // deterministic stand-in for the race window, which is black-box indistinguishable.
+        ShortUrlRepository repo = Mockito.mock(ShortUrlRepository.class);
+        Mockito.when(repo.updateUrlByShortCode(Mockito.eq("gone42"), Mockito.anyString(), Mockito.any(Instant.class)))
+                .thenReturn(0);
+        ShortUrlService svc = new ShortUrlService(repo, new ShortCodeGenerator(),
+                new ShortenerProperties(6, 10), new TransactionTemplate(fakeTransactionManager()));
+        assertThatThrownBy(() -> svc.update("gone42", "https://example.com/new"))
+                .isInstanceOf(ShortUrlNotFoundException.class);
+        Mockito.verify(repo).updateUrlByShortCode(Mockito.eq("gone42"),
+                Mockito.eq("https://example.com/new"), Mockito.any(Instant.class));
+    }
+
+    private static PlatformTransactionManager fakeTransactionManager() {
+        return new PlatformTransactionManager() {
+            @Override public org.springframework.transaction.TransactionStatus getTransaction(TransactionDefinition d) {
+                return new SimpleTransactionStatus();
+            }
+            @Override public void commit(org.springframework.transaction.TransactionStatus s) { }
+            @Override public void rollback(org.springframework.transaction.TransactionStatus s) { }
+        };
     }
 }

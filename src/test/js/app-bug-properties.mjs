@@ -145,13 +145,19 @@ await check('delete of previous link does not disturb current link', async () =>
   assert.equal(els('manage-panel').classList.contains('hidden'), false);
 });
 
-// CE (documented counterexample, unfixed): loadRecent() returns any parsed JSON;
-// a non-array value (e.g. tampered storage "123") crashes renderRecent() at page load.
-await check('CE tampered non-array localStorage crashes renderRecent', async () => {
-  assert.throws(() => loadApp({
+// CE-11 fixed: tampered/non-array localStorage is ignored instead of crashing page load;
+// malformed entries (missing shortCode/url strings) are filtered out.
+await check('tampered localStorage shapes are ignored', async () => {
+  const a = loadApp({
     storage: { getItem: () => '123' },
     fetchHandler: async () => statsRes(statsFor('Z', 'https://z.example/')),
-  }));
+  });
+  assert.equal(a.els('recent-list').children.length, 0);
+  const b = loadApp({
+    storage: { getItem: () => '[{"x":1},{"shortCode":"OK99","url":"https://ok.example/"}]' },
+    fetchHandler: async () => statsRes(statsFor('Z', 'https://z.example/')),
+  });
+  assert.equal(b.els('recent-list').children.length, 1);
 });
 
 console.log(failures ? `\n${failures} FAILING` : '\nALL PASS');

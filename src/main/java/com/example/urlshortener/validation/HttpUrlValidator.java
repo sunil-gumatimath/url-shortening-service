@@ -25,7 +25,9 @@ public class HttpUrlValidator implements ConstraintValidator<ValidHttpUrl, Strin
             if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
                 return false;
             }
-            return uri.isAbsolute() && uri.getHost() != null && !uri.getHost().isBlank();
+            int port = uri.getPort();
+            boolean portOk = port == -1 || (port >= 1 && port <= 65535);
+            return uri.isAbsolute() && uri.getHost() != null && !uri.getHost().isBlank() && portOk;
         } catch (IllegalArgumentException ex) {
             return false;
         }

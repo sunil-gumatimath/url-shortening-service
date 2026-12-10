@@ -103,3 +103,27 @@ plus 3 by-construction ones — the valuable output — none of them catastrophi
 fixing in order: CE-7 (500 shape on exhaustion),
 CE-9 (phantom PUT), CE-1 (port validation), CE-2/CE-3 (service-layer validation/null guards),
 CE-11 (validate parsed localStorage shape).
+
+## Fix log (follow-up commit on this branch)
+
+Fixed via TDD (tests rewritten to assert fixed behaviour first — 7 Java failures + 1 Node failure
+watched red, then green; full suite now 32 Java tests + 6 Node checks):
+
+- **CE-1 fixed:** `HttpUrlValidator` requires port ∈ 1..65535 when present (99999/65536/0 ⇒ 400,
+  65535 ⇒ 201; live-verified).
+- **CE-2/CE-3 fixed:** `ShortUrlService` validates (null/blank ⇒ `IllegalArgumentException("url is
+  required")`, invalid ⇒ `IllegalArgumentException`) on **both** create and update before touching
+  the repository; mapped to a shaped 400 by `GlobalExceptionHandler`. HTTP validation error bodies
+  (`fieldErrors`) unchanged — controller `@Valid` still runs first.
+- **CE-5 fixed:** `updatedAt` never moves backwards — clamped in `ShortUrl.updateUrl` and in the
+  JPQL update (`CASE WHEN s.updatedAt > :now …`).
+- **CE-6 fixed:** `NoResourceFoundException` ⇒ shaped 404, `HttpRequestMethodNotSupportedException`
+  ⇒ shaped 405 (live-verified: both now carry `message`, no `path` field).
+- **CE-7 fixed:** retry exhaustion throws `ShortCodeGenerationException` ⇒ shaped **503**.
+- **CE-9 fixed:** update is now a single conditional JPQL UPDATE
+  (`updateUrlByShortCode`, `clearAutomatically`); 0 affected rows ⇒ `ShortUrlNotFoundException`
+  (404), never a phantom 200. Deterministic mock-row-count test + P3 concurrency suite green.
+- **CE-11 fixed:** `loadRecent()` ignores non-array JSON and filters entries lacking string
+  `shortCode`/`url` (Node harness green).
+- **Left by design (unchanged):** CE-4 case-sensitive codes, CE-8 unbounded `maxCollisionRetries`
+  (operator-config boundary; property test asserts ≥1), CE-10 deleted-code reuse (no tombstones).
